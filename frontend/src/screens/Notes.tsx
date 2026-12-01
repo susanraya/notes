@@ -7,10 +7,10 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { api } from "@/api/client";
+import { isSessionExpired } from "@/lib/api";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { Button, Input, Label, Badge, Table, Empty } = UI;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+
 const { Plus, Search, Check, X, FileText, Clock, Trash, Filter, AlertCircle, CheckCircle } = Icons;
 
 const withAlpha = (hex, a) => {
@@ -316,10 +316,16 @@ export default function Screen() {
     if (creating) return;
     setCreating(true);
     setCreateError("");
-    const { data } = await api.POST("/notes", {});
+    const { data, response } = await api.POST("/notes", {});
     setCreating(false);
     if (data) {
       navigate("note-detail", { state: { note: data } });
+      return;
+    }
+    // AC-008: an expired or invalid session answers with 401 — back to Sign in with
+    // the session-expired message rather than a generic creation error.
+    if (isSessionExpired(response)) {
+      navigate("sign-in", { state: { reason: "expired" } });
       return;
     }
     setCreateError("Something went wrong creating your note. Try again.");

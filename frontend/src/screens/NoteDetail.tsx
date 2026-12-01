@@ -16,9 +16,8 @@ import {
   getActiveFormats,
 } from "@/lib/richText";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { Button, Input, Label, Select } = UI;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+
 const { Plus, Check, X, User, Trash, ArrowLeft, AlertCircle } = Icons;
 
 // The note shown when the editor is opened with no navigation state at all
@@ -369,7 +368,6 @@ export default function Screen() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [confirmOpen, deleteState]);
 
   const confirmDelete = () => {

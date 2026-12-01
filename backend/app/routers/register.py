@@ -71,6 +71,6 @@ def register(
     session.commit()
 
     return RegisterResponse(
-        token=issue_token(user),
+        token=issue_token(user, session),
         user=RegisteredUser(id=user.id, email=user.email),
     )

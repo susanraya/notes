@@ -46,3 +46,11 @@ export function clearSessionToken(): void {
     // Nothing to clear if storage was never reachable.
   }
 }
+
+// AC-008: a session that has expired, or whose token the server no longer recognizes,
+// answers any call with 401. Screens that call the API while signed in check this on
+// the response before treating a missing `data` as anything else, so they can send the
+// user back to Sign in with the session-expired message instead of a generic error.
+export function isSessionExpired(response: { status: number } | null | undefined): boolean {
+  return response?.status === 401;
+}

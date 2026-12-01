@@ -83,11 +83,14 @@
           "Auth"
         ],
         "summary": "Logout",
-        "description": "Revoke the current session token (AC-007). Logic lands with US-003.1.",
+        "description": "Revoke the current session token (AC-007).",
         "operationId": "logout_auth_logout_post",
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "Your session has expired. Sign in again."
           }
         },
         "security": [

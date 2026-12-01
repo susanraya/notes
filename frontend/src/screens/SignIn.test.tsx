@@ -17,9 +17,11 @@ vi.mock("@/lib/navigate", () => ({
   useNavigate: () => mockNavigate,
 }));
 
-function renderScreen() {
+function renderScreen(
+  initialEntries: Array<string | { pathname: string; state?: unknown }> = ["/sign-in"],
+) {
   return render(
-    <MemoryRouter initialEntries={["/sign-in"]}>
+    <MemoryRouter initialEntries={initialEntries}>
       <ScreenComponent />
     </MemoryRouter>,
   );
@@ -92,5 +94,17 @@ describe("SignIn screen", () => {
     await user.click(screen.getByTestId("sign-in-btn"));
 
     expect(await screen.findByText("Email or password is incorrect")).toBeInTheDocument();
+  });
+
+  it("[AC-007] shows the signed-out message after a sign-out redirect", () => {
+    renderScreen([{ pathname: "/sign-in", state: { reason: "signed-out" } }]);
+
+    expect(screen.getByText("You have been signed out")).toBeInTheDocument();
+  });
+
+  it("[AC-008] shows the session-expired message after an expiry redirect", () => {
+    renderScreen([{ pathname: "/sign-in", state: { reason: "expired" } }]);
+
+    expect(screen.getByText("Your session has expired, please sign in again")).toBeInTheDocument();
   });
 });

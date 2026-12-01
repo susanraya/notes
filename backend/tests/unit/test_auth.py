@@ -6,14 +6,23 @@ per-test-transaction database.
 """
 
 import secrets
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import USER_ROLE, ensure_user, verify_password
-from app.errors import WRONG_CREDENTIALS
+from app.auth import (
+    SESSION_INACTIVITY_TIMEOUT,
+    USER_ROLE,
+    ensure_user,
+    issue_token,
+    revoke_session,
+    verify_password,
+)
+from app.errors import SESSION_EXPIRED, WRONG_CREDENTIALS
+from app.models import Session as SessionModel
 from app.models import User
 from app.routers.register import MIN_PASSWORD_LENGTH
 
@@ -151,3 +160,100 @@ def test_ac006_rejects_an_unknown_email_with_the_very_same_message(client: TestC
 
     assert response.status_code == WRONG_CREDENTIALS.status_code
     assert response.json()["detail"] == WRONG_CREDENTIALS.message
+
+
+# --- US-003: Sign out and session expiry (POST /auth/logout, current_user) ---
+
+
+def _new_user(db_session: Session) -> User:
+    user = User(id=str(uuid4()), email=_email(), password_hash="unused", role=USER_ROLE)
+    db_session.add(user)
+    db_session.commit()
+    return user
+
+
+def _session_row(db_session: Session, user: User) -> SessionModel:
+    return db_session.scalars(select(SessionModel).where(SessionModel.user_id == user.id)).one()
+
+
+def test_ac007_signing_out_revokes_the_session_row(db_session: Session) -> None:
+    user = _new_user(db_session)
+    issue_token(user, db_session)
+    row = _session_row(db_session, user)
+    assert row.revoked_at is None
+
+    revoke_session(db_session, row.id)
+
+    db_session.refresh(row)
+    assert row.revoked_at is not None
+
+
+def test_ac007_a_token_used_after_sign_out_must_sign_in_again(
+    client: TestClient, db_session: Session
+) -> None:
+    email = _email()
+    password = _strong_password()
+    ensure_user(db_session, email=email, password=password, role=USER_ROLE)
+    login = client.post("/auth/login", json={"email": email, "password": password})
+    token = login.json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    logout = client.post("/auth/logout", headers=headers)
+    assert logout.status_code == 204
+
+    me = client.get("/auth/me", headers=headers)
+    assert me.status_code == SESSION_EXPIRED.status_code
+    assert me.json()["detail"] == SESSION_EXPIRED.message
+
+
+def test_ac007_logging_out_without_a_token_requires_sign_in(client: TestClient) -> None:
+    response = client.post("/auth/logout")
+
+    assert response.status_code == 401
+
+
+def test_ac008_a_session_past_its_absolute_lifetime_is_refused(
+    client: TestClient, db_session: Session
+) -> None:
+    user = _new_user(db_session)
+    token = issue_token(user, db_session)
+    row = _session_row(db_session, user)
+    row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    db_session.commit()
+
+    response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == SESSION_EXPIRED.status_code
+    assert response.json()["detail"] == SESSION_EXPIRED.message
+
+
+def test_ac008_a_session_idle_past_the_inactivity_timeout_is_refused(
+    client: TestClient, db_session: Session
+) -> None:
+    user = _new_user(db_session)
+    token = issue_token(user, db_session)
+    row = _session_row(db_session, user)
+    row.last_seen_at = datetime.now(UTC) - SESSION_INACTIVITY_TIMEOUT - timedelta(seconds=1)
+    db_session.commit()
+
+    response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == SESSION_EXPIRED.status_code
+    assert response.json()["detail"] == SESSION_EXPIRED.message
+
+
+def test_ac008_activity_resets_the_inactivity_window(
+    client: TestClient, db_session: Session
+) -> None:
+    user = _new_user(db_session)
+    token = issue_token(user, db_session)
+    row = _session_row(db_session, user)
+    near_timeout = datetime.now(UTC) - SESSION_INACTIVITY_TIMEOUT + timedelta(seconds=5)
+    row.last_seen_at = near_timeout
+    db_session.commit()
+
+    response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 200
+    db_session.refresh(row)
+    assert row.last_seen_at > near_timeout

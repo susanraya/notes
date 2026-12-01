@@ -38,6 +38,13 @@ WRONG_CREDENTIALS = ErrorCode(
     "Incorrect email or password.",
 )
 
+# POST /auth/logout, and (once enforced) any route behind `current_user` whose
+# session has lapsed through time or inactivity (AC-008).
+SESSION_EXPIRED = ErrorCode(
+    status.HTTP_401_UNAUTHORIZED,
+    "Your session has expired. Sign in again.",
+)
+
 # GET /notes/{id}
 # The same code for "no such note" and "not yours" (AC-017): it never confirms that a
 # note id owned by someone else exists at all.

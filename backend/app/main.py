@@ -17,7 +17,7 @@ from sqlalchemy import inspect
 
 from app import auth
 from app.database import DATABASE_URL, engine
-from app.routers import auth as session_router
+from app.routers import auth as auth_routes
 from app.routers import notes, register
 from app.seed import seed_from_env
 
@@ -84,7 +84,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(auth.router)
-app.include_router(session_router.router)
+app.include_router(auth_routes.router)
 app.include_router(register.router)
 app.include_router(notes.router)
 

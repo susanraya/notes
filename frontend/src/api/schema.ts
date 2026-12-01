@@ -54,7 +54,7 @@ export interface paths {
         put?: never;
         /**
          * Logout
-         * @description Revoke the current session token (AC-007). Logic lands with US-003.1.
+         * @description Revoke the current session token (AC-007).
          */
         post: operations["logout_auth_logout_post"];
         delete?: never;
@@ -322,6 +322,13 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Your session has expired. Sign in again. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

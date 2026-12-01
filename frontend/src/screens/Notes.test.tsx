@@ -69,4 +69,20 @@ describe("Notes screen", () => {
     ).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
+
+  it("[AC-008] redirects to Sign in with the session-expired reason when the session has expired", async () => {
+    (api.POST as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: undefined,
+      response: { status: 401 },
+    });
+
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByTestId("new-note-btn"));
+
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith("sign-in", { state: { reason: "expired" } }),
+    );
+  });
 });

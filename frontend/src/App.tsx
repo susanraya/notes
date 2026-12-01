@@ -5,6 +5,9 @@ import Register from "@/screens/Register";
 import SignIn from "@/screens/SignIn";
 import Notes from "@/screens/Notes";
 import NoteDetail from "@/screens/NoteDetail";
+import { useNavigate } from "@/lib/navigate";
+import { api } from "@/api/client";
+import { clearSessionToken } from "@/lib/api";
 
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   [
@@ -14,6 +17,16 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
 
 // The app's menu, drawn around every screen except the ones routed outside it below.
 function AppShellLayout() {
+  const navigate = useNavigate();
+
+  // AC-007: ending the session on the server, clearing it locally and sending the
+  // user back to Sign in with the signed-out message, whatever the server says.
+  const handleSignOut = async () => {
+    await api.POST("/auth/logout", {});
+    clearSessionToken();
+    navigate("sign-in", { state: { reason: "signed-out" } });
+  };
+
   return (
     <div className="flex min-h-screen flex-col">
       <header
@@ -35,10 +48,15 @@ function AppShellLayout() {
               <Icons.Home size={16} />
               {"My notes"}
             </NavLink>
-            <NavLink to="/sign-in" className={navLinkClass}>
+            <button
+              type="button"
+              data-testid="sign-out-btn"
+              onClick={handleSignOut}
+              className={navLinkClass({ isActive: false })}
+            >
               <Icons.User size={16} />
               {"Sign out"}
-            </NavLink>
+            </button>
           </nav>
         </div>
       </header>

@@ -5,6 +5,7 @@ explains a failure in every test that uses it.
 """
 
 import secrets
+import time
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -123,9 +124,10 @@ def test_tc015_registering_with_an_invalid_email_format_is_rejected(client: Test
 
     def _mentions_email(error: object) -> bool:
         if isinstance(error, dict):
-            return "email" in str(error.get("loc", [])).lower() or "email" in str(
-                error.get("msg", "")
-            ).lower()
+            return (
+                "email" in str(error.get("loc", [])).lower()
+                or "email" in str(error.get("msg", "")).lower()
+            )
         return "email" in str(error).lower()
 
     assert any(_mentions_email(error) for error in errors), response.text
@@ -148,9 +150,10 @@ def test_tc016_registering_with_a_too_short_password_is_rejected(client: TestCli
 
     def _mentions_password(error: object) -> bool:
         if isinstance(error, dict):
-            return "password" in str(error.get("loc", [])).lower() or "password" in str(
-                error.get("msg", "")
-            ).lower()
+            return (
+                "password" in str(error.get("loc", [])).lower()
+                or "password" in str(error.get("msg", "")).lower()
+            )
         return "password" in str(error).lower()
 
     assert any(_mentions_password(error) for error in errors), response.text
@@ -245,3 +248,105 @@ def test_tc008_login_refused_identically_for_unknown_email(client: TestClient) -
     assert unknown_email_response.status_code == wrong_password_response.status_code
     assert unknown_email_response.json() == wrong_password_response.json()
     assert "token" not in unknown_email_response.json()
+
+
+# --- US-003: Sign out and session expiry (POST /auth/logout) ---
+
+
+def test_tc047_sign_out_ends_session_and_blocks_note_access_until_relogin(
+    client: TestClient,
+) -> None:
+    pw = "Str0ngP@ss1"
+
+    register_response = client.post(
+        "/auth/register",
+        json={"email": "alice@example.com", "password": pw, "confirmPassword": pw},
+    )
+    assert register_response.status_code == 201, register_response.text
+
+    login_response = client.post("/auth/login", json={"email": "alice@example.com", "password": pw})
+    assert login_response.status_code == 200, login_response.text
+    tok = login_response.json()["token"]
+
+    logout_response = client.post("/auth/logout", headers={"Authorization": f"Bearer {tok}"})
+    assert logout_response.status_code == 200, logout_response.text
+
+    revoked_notes_response = client.get("/notes", headers={"Authorization": f"Bearer {tok}"})
+    assert revoked_notes_response.status_code == 401, revoked_notes_response.text
+
+    relogin_response = client.post(
+        "/auth/login", json={"email": "alice@example.com", "password": pw}
+    )
+    assert relogin_response.status_code == 200, relogin_response.text
+    new_tok = relogin_response.json()["token"]
+
+    restored_notes_response = client.get("/notes", headers={"Authorization": f"Bearer {new_tok}"})
+    assert restored_notes_response.status_code == 200, restored_notes_response.text
+
+
+def test_tc048_opening_a_specific_note_is_refused_after_sign_out(client: TestClient) -> None:
+    pw = "Str0ngP@ss1"
+
+    register_response = client.post(
+        "/auth/register",
+        json={"email": "alice@example.com", "password": pw, "confirmPassword": pw},
+    )
+    assert register_response.status_code == 201, register_response.text
+
+    login_response = client.post("/auth/login", json={"email": "alice@example.com", "password": pw})
+    assert login_response.status_code == 200, login_response.text
+    tok = login_response.json()["token"]
+
+    create_response = client.post("/notes", headers={"Authorization": f"Bearer {tok}"})
+    assert create_response.status_code in (200, 201), create_response.text
+    note_id = create_response.json()["id"]
+
+    logout_response = client.post("/auth/logout", headers={"Authorization": f"Bearer {tok}"})
+    assert logout_response.status_code == 200, logout_response.text
+
+    read_response = client.get(f"/notes/{note_id}", headers={"Authorization": f"Bearer {tok}"})
+    assert read_response.status_code == 401, read_response.text
+
+
+def test_tc050_expired_session_blocks_viewing_and_editing_notes_until_relogin(
+    client: TestClient,
+) -> None:
+    pw = "Str0ngP@ss1"
+
+    register_response = client.post(
+        "/auth/register",
+        json={"email": "alice@example.com", "password": pw, "confirmPassword": pw},
+    )
+    assert register_response.status_code == 201, register_response.text
+
+    login_response = client.post("/auth/login", json={"email": "alice@example.com", "password": pw})
+    assert login_response.status_code == 200, login_response.text
+    tok = login_response.json()["token"]
+
+    create_response = client.post("/notes", headers={"Authorization": f"Bearer {tok}"})
+    assert create_response.status_code in (200, 201), create_response.text
+    note_id = create_response.json()["id"]
+
+    # The case's test data is a 30 minute inactivity timeout and 31 minutes of simulated
+    # idle time. The API and this kit give no clock-advance hook or injectable clock to
+    # accelerate this (see risk), so the wait below is real elapsed time.
+    time.sleep(31 * 60)
+
+    expired_notes_response = client.get("/notes", headers={"Authorization": f"Bearer {tok}"})
+    assert expired_notes_response.status_code == 401, expired_notes_response.text
+
+    expired_edit_response = client.put(
+        f"/notes/{note_id}",
+        json={"contentHtml": "<p>New text</p>"},
+        headers={"Authorization": f"Bearer {tok}"},
+    )
+    assert expired_edit_response.status_code == 401, expired_edit_response.text
+
+    relogin_response = client.post(
+        "/auth/login", json={"email": "alice@example.com", "password": pw}
+    )
+    assert relogin_response.status_code == 200, relogin_response.text
+    new_tok = relogin_response.json()["token"]
+
+    restored_notes_response = client.get("/notes", headers={"Authorization": f"Bearer {new_tok}"})
+    assert restored_notes_response.status_code == 200, restored_notes_response.text

@@ -17,6 +17,31 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(50), nullable=False)
 
 
+class Session(Base):
+    """A signed-in session (US-003). One row per token `issue_token` hands out.
+
+    `id` is the token's `jti` claim, so a token proves nothing on its own: the row it
+    names must still exist, be unrevoked, and be within both its absolute lifetime
+    (`expires_at`) and its inactivity window (derived from `last_seen_at`) for
+    `current_user` to accept it. Signing out (AC-007) stamps `revoked_at`; letting it
+    lapse through time or inactivity (AC-008) needs no write at all, since `current_user`
+    checks both on every request.
+    """
+
+    __tablename__ = "sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Note(Base):
     """A note, owned by one user. AC-011 (US-005): created empty, ready for editing.
 
